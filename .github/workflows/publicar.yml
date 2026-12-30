@@ -1,0 +1,44 @@
+# The CD of the code leaves a version in the branch `publicar`. This checks it and turns it into a release.
+name: Publicar
+
+on:
+  push:
+    branches: [publicar]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publicar
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Comprobar y publicar
+        working-directory: entrega
+        run: |
+          value() { sed -nE "s/^$1=//p" version.txt; }
+          version=$(value version)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Versión inesperada"; exit 1; }
+          file="Instalar-Aorus-Control-$version.exe"
+          echo "$(value sha256)  $file" | sha256sum --check --strict
+          [ "$(stat -c %s "$file")" = "$(value size)" ]
+
+          if gh release view "v$version" > /dev/null 2>&1; then
+            # A repeated attempt: fine if it is the same one.
+            gh release download "v$version" --pattern version.txt --output publicada.txt
+            cmp publicada.txt version.txt
+          else
+            gh release create "v$version" "$file" version.txt --target main --latest \
+              --title "Aorus Control $version" --notes-file notas.md
+          fi
+
+      - name: Borrar la rama de paso
+        run: gh api --method DELETE "repos/$GH_REPO/git/refs/heads/publicar"
